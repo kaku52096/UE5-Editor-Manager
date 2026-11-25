@@ -1,0 +1,11 @@
+# Unreal Engine generated files
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/Plugins/**/Intermediate/
+/Plugins/SuperManager/Binaries/
+
+# Visual Studio generated files
+/.vs/
+/ExtendEditor.sln
