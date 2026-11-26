@@ -28,6 +28,7 @@ public class SuperManager : ModuleRules
 			{
 				"Core",
 				"Blutility",
+                "EditorScriptingUtilities",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -38,8 +39,12 @@ public class SuperManager : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"Niagara",
 				"Slate",
 				"SlateCore",
+				"UMG",
+				"UMGEditor",
+				"UnrealEd",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
