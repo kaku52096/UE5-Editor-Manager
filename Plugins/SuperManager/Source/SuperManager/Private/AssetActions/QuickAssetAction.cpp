@@ -202,9 +202,6 @@ void UQuickAssetAction::RemoveUnusedAssets()
 		return;
 	}
 
-	// Resolve references that still point to an asset's old path before checking usage.
-	FixUpRedirectors();
-
 	TArray<UObject*> AssetsToDelete;
 	for (const FAssetData& SelectedAssetData : SelectedAssetsData)
 	{
@@ -245,31 +242,31 @@ void UQuickAssetAction::RemoveUnusedAssets()
 
 void UQuickAssetAction::FixUpRedirectors()
 {
-	FARFilter Filter;
-	Filter.PackagePaths.Add(FName(TEXT("/Game")));
-	Filter.ClassPaths.Add(UObjectRedirector::StaticClass()->GetClassPathName());
-	Filter.bRecursivePaths = true;
-
-	TArray<FAssetData> RedirectorAssets;
-	if (!IAssetRegistry::GetChecked().GetAssets(Filter, RedirectorAssets))
-	{
-		return;
-	}
-
 	TArray<UObjectRedirector*> Redirectors;
-	Redirectors.Reserve(RedirectorAssets.Num());
-	for (const FAssetData& RedirectorAsset : RedirectorAssets)
+	for (const FAssetData& SelectedAssetData : UEditorUtilityLibrary::GetSelectedAssetData())
 	{
-		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(RedirectorAsset.GetAsset()))
+		if (!SelectedAssetData.IsRedirector())
+		{
+			continue;
+		}
+
+		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(SelectedAssetData.GetAsset()))
 		{
 			Redirectors.Add(Redirector);
 		}
+		else
+		{
+			PrintLog(FString::Printf(TEXT("Could not load redirector %s."), *SelectedAssetData.GetObjectPathString()));
+		}
 	}
 
-	if (!Redirectors.IsEmpty())
+	if (Redirectors.IsEmpty())
 	{
-		// Let the editor update references and apply the project's deletion settings.
-		FAssetToolsModule::GetModule().Get().FixupReferencers(
-			Redirectors, true, ERedirectFixupMode::PromptForDeletingRedirectors);
+		ShowNotifyInfo(TEXT("No selected redirectors could be fixed. Enable Show Redirectors and select a redirector."));
+		return;
 	}
+
+	// The selected redirectors determine which referencing packages the editor updates.
+	FAssetToolsModule::GetModule().Get().FixupReferencers(
+		Redirectors, true, ERedirectFixupMode::PromptForDeletingRedirectors);
 }

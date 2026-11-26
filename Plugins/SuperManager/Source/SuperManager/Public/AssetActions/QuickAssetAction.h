@@ -24,6 +24,6 @@ public:
     UFUNCTION(CallInEditor)
 	void RemoveUnusedAssets();
 
-private:
+	UFUNCTION(CallInEditor)
 	void FixUpRedirectors();
 };
