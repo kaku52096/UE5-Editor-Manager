@@ -37,6 +37,8 @@ public class SuperManager : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetRegistry",
+				"AssetTools",
 				"CoreUObject",
 				"Engine",
 				"Niagara",
