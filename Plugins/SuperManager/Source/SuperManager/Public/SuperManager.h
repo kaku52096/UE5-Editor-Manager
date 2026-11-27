@@ -6,6 +6,7 @@
 
 class FExtender;
 class FMenuBuilder;
+struct FARFilter;
 
 class FSuperManagerModule : public IModuleInterface
 {
@@ -23,6 +24,8 @@ private:
 	TSharedRef<FExtender> CustomCBMenuExtender(const TArray<FString>& SelectedPaths);
 	void				  AddCBMenuEntry(FMenuBuilder& MenuBuilder);
 	void				  OnDeleteUnusedAssetButtonClicked();
+	void				  OnDeleteEmptyFoldersClicked();
+	static bool			  FixUpFolderRedirectors(const FARFilter& FolderFilter);
 
 	TArray<FString> FolderPathsSelected;
 	FDelegateHandle CBMenuExtenderHandle;

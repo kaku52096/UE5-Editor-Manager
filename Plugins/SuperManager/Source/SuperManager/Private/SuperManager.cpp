@@ -11,10 +11,14 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
+#include "GenericPlatform/GenericPlatformFile.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "UObject/ObjectRedirector.h"
 
 #define LOCTEXT_NAMESPACE "FSuperManagerModule"
+
 
 void FSuperManagerModule::StartupModule()
 {
@@ -68,6 +72,13 @@ void FSuperManagerModule::AddCBMenuEntry(FMenuBuilder& MenuBuilder)
 		LOCTEXT("DeleteUnusedAssetsTooltip", "Fix redirectors in the selected folders, then find unused assets for deletion."),
 		FSlateIcon(),
 		DeleteUnusedAssetsAction);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DeleteEmptyFoldersLabel", "Delete Empty Folders"),
+		LOCTEXT("DeleteEmptyFoldersTooltip", "Fix redirectors in the selected folders, then delete empty subfolders."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateRaw(
+			this, &FSuperManagerModule::OnDeleteEmptyFoldersClicked)));
 }
 
 void FSuperManagerModule::OnDeleteUnusedAssetButtonClicked()
@@ -91,29 +102,9 @@ void FSuperManagerModule::OnDeleteUnusedAssetButtonClicked()
 		Filter.PackagePaths.Emplace(*FolderPath);
 	}
 
-	FARFilter RedirectorFilter = Filter;
-	RedirectorFilter.ClassPaths.Add(UObjectRedirector::StaticClass()->GetClassPathName());
-	TArray<FAssetData> RedirectorAssets;
-	if (!AssetRegistry.GetAssets(RedirectorFilter, RedirectorAssets))
+	if (!FixUpFolderRedirectors(Filter))
 	{
-		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Could not query redirectors in the selected folders."));
 		return;
-	}
-
-	TArray<UObjectRedirector*> Redirectors;
-	for (const FAssetData& RedirectorAsset : RedirectorAssets)
-	{
-		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(RedirectorAsset.GetAsset()))
-		{
-			Redirectors.Add(Redirector);
-		}
-	}
-
-	if (!Redirectors.IsEmpty())
-	{
-		// Fix references before querying the assets and their referencers.
-		FAssetToolsModule::GetModule().Get().FixupReferencers(
-			Redirectors, true, ERedirectFixupMode::PromptForDeletingRedirectors);
 	}
 
 	TArray<FAssetData> Assets;
@@ -167,6 +158,150 @@ void FSuperManagerModule::OnDeleteUnusedAssetButtonClicked()
 			TEXT("Could not load these assets for deletion:\n\n%s"),
 			*FString::Join(FailedAssetPaths, TEXT("\n"))));
 	}
+}
+
+void FSuperManagerModule::OnDeleteEmptyFoldersClicked()
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (AssetRegistry.IsGathering())
+	{
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Asset discovery is still running. Try again when it finishes."), false);
+		return;
+	}
+
+	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
+	auto IsSafeDirectory = [&PlatformFile](const FString& Directory)
+	{
+		// A folder or any of its parents may be a junction or symbolic link.
+		for (FString Path = Directory; !Path.IsEmpty(); Path = FPaths::GetPath(Path))
+		{
+			if (PlatformFile.IsSymlink(*Path) != ESymlinkResult::NonSymlink)
+			{
+				return false;
+			}
+		}
+		return PlatformFile.DirectoryExists(*Directory);
+	};
+
+	const IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+	FARFilter FolderFilter;
+	FolderFilter.bRecursivePaths = true;
+	TSet<FString> SelectedDirectories;
+	for (const FString& SelectedPath : FolderPathsSelected)
+	{
+		FString Directory;
+		if (AssetTools.AllPassWritableFolderFilter({SelectedPath})
+			&& FPackageName::TryConvertLongPackageNameToFilename(SelectedPath / TEXT("/"), Directory))
+		{
+			Directory = FPaths::ConvertRelativePathToFull(Directory);
+			FPaths::NormalizeDirectoryName(Directory);
+			if (IsSafeDirectory(Directory))
+			{
+				FolderFilter.PackagePaths.Emplace(*SelectedPath);
+				SelectedDirectories.Add(MoveTemp(Directory));
+			}
+		}
+	}
+
+	if (SelectedDirectories.IsEmpty())
+	{
+		DebugHelper::ShowNotifyInfo(TEXT("No selected folders could be scanned."));
+		return;
+	}
+
+	if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No,
+		LOCTEXT("ConfirmDeleteEmptyFolders", "Fix redirectors in the selected folders, then delete empty subfolders? Fixing redirectors may save packages that reference them.")) != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	if (!FixUpFolderRedirectors(FolderFilter))
+	{
+		return;
+	}
+
+	// This operation keeps the selected folders, even when they overlap.
+	TSet<FString> VisitedDirectories = SelectedDirectories;
+	TArray<FString> Directories = SelectedDirectories.Array();
+	for (int32 Index = 0; Index < Directories.Num(); ++Index)
+	{
+		const FString Directory = Directories[Index];
+		PlatformFile.IterateDirectory(*Directory, [&PlatformFile, &VisitedDirectories, &Directories](const TCHAR* Path, bool bIsDirectory)
+		{
+			if (bIsDirectory && PlatformFile.IsSymlink(Path) == ESymlinkResult::NonSymlink)
+			{
+				FString ChildDirectory(Path);
+				FPaths::NormalizeDirectoryName(ChildDirectory);
+				if (!VisitedDirectories.Contains(ChildDirectory))
+				{
+					VisitedDirectories.Add(ChildDirectory);
+					Directories.Add(MoveTemp(ChildDirectory));
+				}
+			}
+			return true;
+		});
+	}
+
+	Directories.RemoveAll([&SelectedDirectories](const FString& Directory)
+	{
+		return SelectedDirectories.Contains(Directory);
+	});
+	if (Directories.IsEmpty())
+	{
+		DebugHelper::ShowNotifyInfo(TEXT("No subfolders found in the selected folders."));
+		return;
+	}
+
+	// Process children first so a parent that becomes empty can also be removed.
+	Directories.Sort([](const FString& Left, const FString& Right) { return Left.Len() > Right.Len(); });
+	int32 DeletedCount = 0;
+	for (const FString& Directory : Directories)
+	{
+		FString PackagePath;
+		if (IsSafeDirectory(Directory)
+			&& FPackageName::TryConvertFilenameToLongPackageName(Directory, PackagePath)
+			&& AssetTools.AllPassWritableFolderFilter({PackagePath})
+			&& !AssetRegistry.HasAssets(FName(*PackagePath), true)
+			&& PlatformFile.DeleteDirectory(*Directory))
+		{
+			// DeleteDirectory is non-recursive and fails when any file or subfolder remains.
+			AssetRegistry.RemovePath(PackagePath);
+			++DeletedCount;
+		}
+	}
+
+	DebugHelper::ShowNotifyInfo(FString::Printf(TEXT("Deleted %d empty folder(s)."), DeletedCount));
+}
+
+bool FSuperManagerModule::FixUpFolderRedirectors(const FARFilter& FolderFilter)
+{
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	FARFilter RedirectorFilter = FolderFilter;
+	RedirectorFilter.ClassPaths.Add(UObjectRedirector::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> RedirectorAssets;
+	if (!AssetRegistry.GetAssets(RedirectorFilter, RedirectorAssets))
+	{
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Could not query redirectors in the selected folders."));
+		return false;
+	}
+
+	TArray<UObjectRedirector*> Redirectors;
+	for (const FAssetData& RedirectorAsset : RedirectorAssets)
+	{
+		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(RedirectorAsset.GetAsset()))
+		{
+			Redirectors.Add(Redirector);
+		}
+	}
+
+	if (!Redirectors.IsEmpty())
+	{
+		FAssetToolsModule::GetModule().Get().FixupReferencers(
+			Redirectors, true, ERedirectFixupMode::PromptForDeletingRedirectors
+		);
+	}
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
