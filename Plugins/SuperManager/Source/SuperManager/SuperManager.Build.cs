@@ -39,6 +39,7 @@ public class SuperManager : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
+				"ContentBrowser",
 				"CoreUObject",
 				"Engine",
 				"Niagara",

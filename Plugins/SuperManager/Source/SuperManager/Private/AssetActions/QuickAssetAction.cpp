@@ -2,6 +2,7 @@
 
 #include "AssetActions/QuickAssetAction.h"
 
+#include "AssetActions/UnusedAssetFilter.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "DebugHeader.h"
@@ -12,7 +13,6 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
-#include "Engine/World.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -29,14 +29,14 @@ void UQuickAssetAction::DuplicateAssets(int32 NumOfDuplicates)
 {
 	if (NumOfDuplicates <= 0)
 	{
-		ShowMsgDialog(EAppMsgType::Ok, TEXT("Enter a number greater than zero."));
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Enter a number greater than zero."));
 		return;
 	}
 
 	const TArray<FAssetData> SelectedAssetsData = UEditorUtilityLibrary::GetSelectedAssetData();
 	if (SelectedAssetsData.IsEmpty())
 	{
-		ShowNotifyInfo(TEXT("Select assets to duplicate."));
+		DebugHelper::ShowNotifyInfo(TEXT("Select assets to duplicate."));
 		return;
 	}
 
@@ -46,7 +46,7 @@ void UQuickAssetAction::DuplicateAssets(int32 NumOfDuplicates)
 		UObject* SourceAsset = SelectedAssetData.GetAsset();
 		if (!SourceAsset)
 		{
-			PrintLog(FString::Printf(
+			DebugHelper::PrintLog(FString::Printf(
 				TEXT("Could not load %s for duplication."),
 				*SelectedAssetData.GetObjectPathString()));
 			continue;
@@ -71,21 +71,21 @@ void UQuickAssetAction::DuplicateAssets(int32 NumOfDuplicates)
 			}
 			else
 			{
-				PrintLog(FString::Printf(TEXT("Could not duplicate %s to %s."), *BasePath, *DestinationPath));
+				DebugHelper::PrintLog(FString::Printf(TEXT("Could not duplicate %s to %s."), *BasePath, *DestinationPath));
 			}
 		}
 	}
 
 	if (DuplicatedAssets.IsEmpty())
 	{
-		ShowNotifyInfo(TEXT("No copies were created. See the Output Log for details."));
+		DebugHelper::ShowNotifyInfo(TEXT("No copies were created. See the Output Log for details."));
 		return;
 	}
 
 	// Save all copies in one batch after duplication.
 	if (!UEditorAssetLibrary::SaveLoadedAssets(DuplicatedAssets, false))
 	{
-		ShowNotifyInfo(FString::Printf(
+		DebugHelper::ShowNotifyInfo(FString::Printf(
 			TEXT("Created %d duplicates, but saving was incomplete. See the Output Log for details."),
 			DuplicatedAssets.Num()));
 		return;
@@ -94,13 +94,13 @@ void UQuickAssetAction::DuplicateAssets(int32 NumOfDuplicates)
 	const int64 RequestedCount = static_cast<int64>(SelectedAssetsData.Num()) * NumOfDuplicates;
 	if (DuplicatedAssets.Num() < RequestedCount)
 	{
-		ShowNotifyInfo(FString::Printf(
+		DebugHelper::ShowNotifyInfo(FString::Printf(
 			TEXT("Saved %d of %lld requested copies. See the Output Log for details."),
 			DuplicatedAssets.Num(), RequestedCount));
 		return;
 	}
 
-	ShowNotifyInfo(FString::Printf(TEXT("Saved %d duplicates."), DuplicatedAssets.Num()));
+	DebugHelper::ShowNotifyInfo(FString::Printf(TEXT("Saved %d duplicates."), DuplicatedAssets.Num()));
 }
 
 void UQuickAssetAction::AddPrefixes()
@@ -167,7 +167,7 @@ void UQuickAssetAction::AddPrefixes()
 		const FString NewAssetPath = FPaths::Combine(SelectedAssetData.PackagePath.ToString(), NewAssetName);
 		if (UEditorAssetLibrary::DoesAssetExist(NewAssetPath))
 		{
-			PrintLog(FString::Printf(TEXT("Skipped %s: %s already exists."), *SourceAssetPath, *NewAssetPath));
+			DebugHelper::PrintLog(FString::Printf(TEXT("Skipped %s: %s already exists."), *SourceAssetPath, *NewAssetPath));
 			continue;
 		}
 
@@ -177,13 +177,13 @@ void UQuickAssetAction::AddPrefixes()
 		}
 		else
 		{
-			PrintLog(FString::Printf(TEXT("Failed to rename %s to %s."), *SourceAssetPath, *NewAssetPath));
+			DebugHelper::PrintLog(FString::Printf(TEXT("Failed to rename %s to %s."), *SourceAssetPath, *NewAssetPath));
 		}
 	}
 
 	if (RenamedCount > 0)
 	{
-		ShowNotifyInfo(FString::Printf(TEXT("Added prefixes to %d asset(s)."), RenamedCount));
+		DebugHelper::ShowNotifyInfo(FString::Printf(TEXT("Added prefixes to %d asset(s)."), RenamedCount));
 	}
 }
 
@@ -198,25 +198,14 @@ void UQuickAssetAction::RemoveUnusedAssets()
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	if (AssetRegistry.IsGathering())
 	{
-		ShowNotifyInfo(TEXT("Asset discovery is still running. Try again when it finishes."));
+		DebugHelper::ShowNotifyInfo(TEXT("Asset discovery is still running. Try again when it finishes."));
 		return;
 	}
 
 	TArray<UObject*> AssetsToDelete;
 	for (const FAssetData& SelectedAssetData : SelectedAssetsData)
 	{
-		// Leave maps and redirectors out of unused-asset cleanup.
-		if (!SelectedAssetData.IsUAsset()
-			|| SelectedAssetData.IsRedirector()
-			|| SelectedAssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
-		{
-			continue;
-		}
-
-		TArray<FAssetIdentifier> Referencers;
-		// A failed lookup leaves the asset's reference status unknown.
-		if (!AssetRegistry.GetReferencers(FAssetIdentifier(SelectedAssetData.PackageName), Referencers)
-			|| !Referencers.IsEmpty())
+		if (!SuperManager::IsUnusedAssetCandidate(SelectedAssetData, AssetRegistry))
 		{
 			continue;
 		}
@@ -229,14 +218,14 @@ void UQuickAssetAction::RemoveUnusedAssets()
 
 	if (AssetsToDelete.IsEmpty())
 	{
-		ShowNotifyInfo(TEXT("No selected assets were eligible for deletion."));
+		DebugHelper::ShowNotifyInfo(TEXT("No selected assets were eligible for deletion."));
 		return;
 	}
 
 	const int32 DeletedCount = ObjectTools::DeleteObjects(AssetsToDelete, true);
 	if (DeletedCount > 0)
 	{
-		ShowNotifyInfo(FString::Printf(TEXT("Deleted %d asset(s)."), DeletedCount));
+		DebugHelper::ShowNotifyInfo(FString::Printf(TEXT("Deleted %d asset(s)."), DeletedCount));
 	}
 }
 
@@ -256,13 +245,13 @@ void UQuickAssetAction::FixUpRedirectors()
 		}
 		else
 		{
-			PrintLog(FString::Printf(TEXT("Could not load redirector %s."), *SelectedAssetData.GetObjectPathString()));
+			DebugHelper::PrintLog(FString::Printf(TEXT("Could not load redirector %s."), *SelectedAssetData.GetObjectPathString()));
 		}
 	}
 
 	if (Redirectors.IsEmpty())
 	{
-		ShowNotifyInfo(TEXT("No selected redirectors could be fixed. Enable Show Redirectors and select a redirector."));
+		DebugHelper::ShowNotifyInfo(TEXT("No selected redirectors could be fixed. Enable Show Redirectors and select a redirector."));
 		return;
 	}
 
