@@ -42,6 +42,7 @@ public class SuperManager : ModuleRules
 				"ContentBrowser",
 				"CoreUObject",
 				"Engine",
+				"InputCore",
 				"Niagara",
 				"Slate",
 				"SlateCore",

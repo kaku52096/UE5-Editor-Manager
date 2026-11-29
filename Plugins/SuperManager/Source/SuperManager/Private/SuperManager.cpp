@@ -9,13 +9,16 @@
 #include "ContentBrowserModule.h"
 #include "DebugHeader.h"
 #include "Framework/Commands/UIAction.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
+#include "SlateWidgets/AdvanceDeletionWidget.h"
 #include "UObject/ObjectRedirector.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FSuperManagerModule"
 
@@ -23,6 +26,7 @@
 void FSuperManagerModule::StartupModule()
 {
 	InitCBMenuExtention();
+	RegisterAdvanceDeletionTab();
 }
 
 void FSuperManagerModule::ShutdownModule()
@@ -36,7 +40,16 @@ void FSuperManagerModule::ShutdownModule()
 			});
 	}
 	CBMenuExtenderHandle.Reset();
+
+	const TSharedRef<FGlobalTabmanager>& TabManager = FGlobalTabmanager::Get();
+	TabManager->UnregisterNomadTabSpawner(AssetCleanupTabId);
+	if (TSharedPtr<SDockTab> AssetCleanupTab = TabManager->FindExistingLiveTab(AssetCleanupTabId))
+	{
+		AssetCleanupTab->RequestCloseTab();
+	}
 }
+
+#pragma region ContentBrowserMenuExtention
 
 void FSuperManagerModule::InitCBMenuExtention()
 {
@@ -79,6 +92,13 @@ void FSuperManagerModule::AddCBMenuEntry(FMenuBuilder& MenuBuilder)
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateRaw(
 			this, &FSuperManagerModule::OnDeleteEmptyFoldersClicked)));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("AdvanceDeletionTabLabel", "Advance Deletion"),
+		LOCTEXT("AdvanceDeletionTabTooltip", "Open the Advance Deletion tab."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateRaw(this, &FSuperManagerModule::OnAdvanceDeleteButtonClicked))
+	);
 }
 
 void FSuperManagerModule::OnDeleteUnusedAssetButtonClicked()
@@ -273,6 +293,28 @@ void FSuperManagerModule::OnDeleteEmptyFoldersClicked()
 	DebugHelper::ShowNotifyInfo(FString::Printf(TEXT("Deleted %d empty folder(s)."), DeletedCount));
 }
 
+void FSuperManagerModule::OnAdvanceDeleteButtonClicked()
+{
+	if (FolderPathsSelected.IsEmpty())
+	{
+		return;
+	}
+
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (AssetRegistry.IsGathering())
+	{
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Asset discovery is still running. Try again when it finishes."), false);
+		return;
+	}
+
+	TArray<TSharedPtr<FAssetData>> Assets = GetAllAssetDataUnderSelectedFolder();
+	FGlobalTabmanager::Get()->TryInvokeTab(AssetCleanupTabId);
+	if (const TSharedPtr<SAdvanceDeletionTab> Widget = AdvanceDeletionWidget.Pin())
+	{
+		Widget->SetAssets(MoveTemp(Assets));
+	}
+}
+
 bool FSuperManagerModule::FixUpFolderRedirectors(const FARFilter& FolderFilter)
 {
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
@@ -303,6 +345,65 @@ bool FSuperManagerModule::FixUpFolderRedirectors(const FARFilter& FolderFilter)
 	}
 	return true;
 }
+
+#pragma endregion
+
+#pragma region CustomEditorTab
+
+void FSuperManagerModule::RegisterAdvanceDeletionTab()
+{
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+								AssetCleanupTabId,
+								FOnSpawnTab::CreateRaw(this, &FSuperManagerModule::OnSpawnAdvanceDeletionTab)
+	)
+		.SetDisplayName(LOCTEXT("AdvanceDeletionTabLabel", "Advance Deletion"))
+		.SetMenuType(ETabSpawnerMenuType::Hidden);
+}
+
+TSharedRef<SDockTab> FSuperManagerModule::OnSpawnAdvanceDeletionTab(const FSpawnTabArgs& /*SpawnTabArgs*/)
+{
+	const TSharedRef<SAdvanceDeletionTab> Widget = SNew(SAdvanceDeletionTab);
+	AdvanceDeletionWidget = Widget;
+
+	return SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab)
+		.Label(LOCTEXT("AdvanceDeletionTabLabel", "Advance Deletion"))
+		[
+			Widget
+		];
+}
+
+TArray<TSharedPtr<FAssetData>> FSuperManagerModule::GetAllAssetDataUnderSelectedFolder()
+{
+	if (FolderPathsSelected.IsEmpty())
+	{
+		return {};
+	}
+
+	FARFilter FolderFilter;
+	FolderFilter.bRecursivePaths = true;
+	for (const FString& FolderPath : FolderPathsSelected)
+	{
+		FolderFilter.PackagePaths.Emplace(*FolderPath);
+	}
+
+	TArray<FAssetData> Assets;
+	if (!IAssetRegistry::GetChecked().GetAssets(FolderFilter, Assets))
+	{
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Could not query assets in the selected folders."));
+		return {};
+	}
+
+	TArray<TSharedPtr<FAssetData>> AssetItems;
+	AssetItems.Reserve(Assets.Num());
+	for (FAssetData& Asset : Assets)
+	{
+		AssetItems.Add(MakeShared<FAssetData>(MoveTemp(Asset)));
+	}
+	return AssetItems;
+}
+
+#pragma endregion
 
 #undef LOCTEXT_NAMESPACE
 	
