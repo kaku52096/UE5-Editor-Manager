@@ -4,8 +4,17 @@
 /Intermediate/
 /Saved/
 /Plugins/**/Intermediate/
+/Plugins/**/DerivedDataCache/
+/Plugins/**/Saved/
 /Plugins/SuperManager/Binaries/
 
 # Visual Studio generated files
 /.vs/
 /ExtendEditor.sln
+*.suo
+*.VC.db
+*.VC.opendb
+
+# Generated Clang tooling data
+/compile_commands.json
+/.cache/clangd/
