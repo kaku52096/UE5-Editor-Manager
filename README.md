@@ -23,4 +23,7 @@ Use the included `ToolTestMap` to try the tools on sample content. Folder cleanu
 
 - `Plugins/SuperManager/` holds the editor plugin, including its source code and assets.
 - `Content/` holds the example map and assets.
-- `.vsconfig`, `.clang-format`, and `.clangd` hold shared development settings.
+- `Config/` holds the shared Unreal Engine project defaults.
+- `.clang-format` defines the shared C++ formatting rules.
+
+You can keep a local `.clangd` file for language server settings and a local `.vsconfig` file for your Visual Studio component selection. Git ignores both files.

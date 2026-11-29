@@ -18,3 +18,7 @@
 # Generated Clang tooling data
 /compile_commands.json
 /.cache/clangd/
+
+# Local editor configuration
+/.clangd
+/.vsconfig
