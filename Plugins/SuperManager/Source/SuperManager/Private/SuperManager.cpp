@@ -13,6 +13,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "IContentBrowserSingleton.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
@@ -295,23 +296,18 @@ void FSuperManagerModule::OnDeleteEmptyFoldersClicked()
 
 void FSuperManagerModule::OnAdvanceDeleteButtonClicked()
 {
-	if (FolderPathsSelected.IsEmpty())
+	TArray<FString> FolderPaths = FolderPathsSelected;
+	TArray<TSharedPtr<FAssetData>> Assets;
+	if (!GetAssetDataUnderFolders(FolderPaths, false, Assets))
 	{
 		return;
 	}
 
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	if (AssetRegistry.IsGathering())
-	{
-		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Asset discovery is still running. Try again when it finishes."), false);
-		return;
-	}
-
-	TArray<TSharedPtr<FAssetData>> Assets = GetAllAssetDataUnderSelectedFolder();
 	FGlobalTabmanager::Get()->TryInvokeTab(AssetCleanupTabId);
 	if (const TSharedPtr<SAdvanceDeletionTab> Widget = AdvanceDeletionWidget.Pin())
 	{
-		Widget->SetAssets(MoveTemp(Assets));
+		AdvanceDeletionFolderPaths = MoveTemp(FolderPaths);
+		Widget->SetAssetsForFolders(MoveTemp(Assets), AdvanceDeletionFolderPaths);
 	}
 }
 
@@ -348,6 +344,49 @@ bool FSuperManagerModule::FixUpFolderRedirectors(const FARFilter& FolderFilter)
 
 #pragma endregion
 
+#pragma region ProcessDataForAdvanceDeletionTab
+
+bool FSuperManagerModule::DeleteSingleAssetForAssetList(const FAssetData& AssetDataToDelete)
+{
+	const int32 DeletedCount = ObjectTools::DeleteAssets({AssetDataToDelete}, true);
+	return DeletedCount > 0
+		&& !IAssetRegistry::GetChecked().GetAssetByObjectPath(AssetDataToDelete.GetSoftObjectPath()).IsValid();
+}
+
+TSet<FSoftObjectPath> FSuperManagerModule::DeleteAssetsForAssetList(const TArray<FAssetData>& AssetsToDelete)
+{
+	if (AssetsToDelete.IsEmpty() || ObjectTools::DeleteAssets(AssetsToDelete, true) == 0)
+	{
+		return {};
+	}
+
+	// The confirmation dialog can delete only part of the requested batch.
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TSet<FSoftObjectPath> DeletedAssetPaths;
+	for (const FAssetData& AssetData : AssetsToDelete)
+	{
+		const FSoftObjectPath AssetPath = AssetData.GetSoftObjectPath();
+		if (!AssetRegistry.GetAssetByObjectPath(AssetPath).IsValid())
+		{
+			DeletedAssetPaths.Add(AssetPath);
+		}
+	}
+	return DeletedAssetPaths;
+}
+
+bool FSuperManagerModule::FixUpAdvanceDeletionRedirectors(TArray<TSharedPtr<FAssetData>>& OutAssets) const
+{
+	return GetAssetDataUnderFolders(AdvanceDeletionFolderPaths, true, OutAssets);
+}
+
+void FSuperManagerModule::SyncAssetInContentBrowser(const FAssetData& AssetData) const
+{
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	ContentBrowserModule.Get().SyncBrowserToAssets({AssetData});
+}
+
+#pragma endregion
+
 #pragma region CustomEditorTab
 
 void FSuperManagerModule::RegisterAdvanceDeletionTab()
@@ -373,34 +412,46 @@ TSharedRef<SDockTab> FSuperManagerModule::OnSpawnAdvanceDeletionTab(const FSpawn
 		];
 }
 
-TArray<TSharedPtr<FAssetData>> FSuperManagerModule::GetAllAssetDataUnderSelectedFolder()
+bool FSuperManagerModule::GetAssetDataUnderFolders(const TArray<FString>& FolderPaths, bool bFixUpRedirectors,
+	TArray<TSharedPtr<FAssetData>>& OutAssets)
 {
-	if (FolderPathsSelected.IsEmpty())
+	if (FolderPaths.IsEmpty())
 	{
-		return {};
+		return false;
+	}
+
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (AssetRegistry.IsGathering())
+	{
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Asset discovery is still running. Try again when it finishes."), false);
+		return false;
 	}
 
 	FARFilter FolderFilter;
 	FolderFilter.bRecursivePaths = true;
-	for (const FString& FolderPath : FolderPathsSelected)
+	for (const FString& FolderPath : FolderPaths)
 	{
 		FolderFilter.PackagePaths.Emplace(*FolderPath);
 	}
 
-	TArray<FAssetData> Assets;
-	if (!IAssetRegistry::GetChecked().GetAssets(FolderFilter, Assets))
+	if (bFixUpRedirectors && !FixUpFolderRedirectors(FolderFilter))
 	{
-		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Could not query assets in the selected folders."));
-		return {};
+		return false;
 	}
 
-	TArray<TSharedPtr<FAssetData>> AssetItems;
-	AssetItems.Reserve(Assets.Num());
+	TArray<FAssetData> Assets;
+	if (!AssetRegistry.GetAssets(FolderFilter, Assets))
+	{
+		DebugHelper::ShowMsgDialog(EAppMsgType::Ok, TEXT("Could not query assets in the selected folders."));
+		return false;
+	}
+
+	OutAssets.Reset(Assets.Num());
 	for (FAssetData& Asset : Assets)
 	{
-		AssetItems.Add(MakeShared<FAssetData>(MoveTemp(Asset)));
+		OutAssets.Add(MakeShared<FAssetData>(MoveTemp(Asset)));
 	}
-	return AssetItems;
+	return true;
 }
 
 #pragma endregion

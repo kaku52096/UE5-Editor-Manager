@@ -6,6 +6,8 @@
 #include "AssetActionUtility.h"
 #include "QuickAssetAction.generated.h"
 
+struct FAssetData;
+
 /**
  * 
  */
@@ -24,6 +26,6 @@ public:
     UFUNCTION(CallInEditor)
 	void RemoveUnusedAssets();
 
-	UFUNCTION(CallInEditor)
-	void FixUpRedirectors();
+private:
+	static void FixUpRedirectors(const TArray<FAssetData>& SelectedAssetsData);
 };

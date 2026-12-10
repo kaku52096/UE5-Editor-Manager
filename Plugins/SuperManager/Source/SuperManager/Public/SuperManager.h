@@ -11,6 +11,7 @@ class SAdvanceDeletionTab;
 class SDockTab;
 struct FARFilter;
 struct FAssetData;
+struct FSoftObjectPath;
 
 class FSuperManagerModule : public IModuleInterface
 {
@@ -19,6 +20,15 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+#pragma region ProcessDataForAdvanceDeletionTab
+
+	bool				  DeleteSingleAssetForAssetList(const FAssetData& AssetDataToDelete);
+	TSet<FSoftObjectPath> DeleteAssetsForAssetList(const TArray<FAssetData>& AssetsToDelete);
+	bool FixUpAdvanceDeletionRedirectors(TArray<TSharedPtr<FAssetData>>& OutAssets) const;
+	void SyncAssetInContentBrowser(const FAssetData& AssetData) const;
+
+#pragma endregion
 
 private:
 
@@ -43,10 +53,12 @@ private:
 
 	void						   RegisterAdvanceDeletionTab();
 	TSharedRef<SDockTab>		   OnSpawnAdvanceDeletionTab(const FSpawnTabArgs& SpawnTabArgs);
-	TArray<TSharedPtr<FAssetData>> GetAllAssetDataUnderSelectedFolder();
+	static bool GetAssetDataUnderFolders(const TArray<FString>& FolderPaths, bool bFixUpRedirectors,
+		TArray<TSharedPtr<FAssetData>>& OutAssets);
 
 	const FName					  AssetCleanupTabId = (TEXT("AdvanceDeletion"));
 	TWeakPtr<SAdvanceDeletionTab> AdvanceDeletionWidget;
+	TArray<FString> AdvanceDeletionFolderPaths;
 
 #pragma endregion
 };

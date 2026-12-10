@@ -8,6 +8,9 @@
 /Plugins/**/Saved/
 /Plugins/SuperManager/Binaries/
 
+# Local project content used for plugin development
+/Content/
+
 # Visual Studio generated files
 /.vs/
 /ExtendEditor.sln

@@ -202,6 +202,8 @@ void UQuickAssetAction::RemoveUnusedAssets()
 		return;
 	}
 
+	FixUpRedirectors(SelectedAssetsData);
+
 	TArray<UObject*> AssetsToDelete;
 	for (const FAssetData& SelectedAssetData : SelectedAssetsData)
 	{
@@ -229,10 +231,10 @@ void UQuickAssetAction::RemoveUnusedAssets()
 	}
 }
 
-void UQuickAssetAction::FixUpRedirectors()
+void UQuickAssetAction::FixUpRedirectors(const TArray<FAssetData>& SelectedAssetsData)
 {
 	TArray<UObjectRedirector*> Redirectors;
-	for (const FAssetData& SelectedAssetData : UEditorUtilityLibrary::GetSelectedAssetData())
+	for (const FAssetData& SelectedAssetData : SelectedAssetsData)
 	{
 		if (!SelectedAssetData.IsRedirector())
 		{
@@ -251,7 +253,6 @@ void UQuickAssetAction::FixUpRedirectors()
 
 	if (Redirectors.IsEmpty())
 	{
-		DebugHelper::ShowNotifyInfo(TEXT("No selected redirectors could be fixed. Enable Show Redirectors and select a redirector."));
 		return;
 	}
 
