@@ -44,6 +44,7 @@ public class SuperManager : ModuleRules
 				"Engine",
 				"InputCore",
 				"Niagara",
+				"Projects",
 				"Slate",
 				"SlateCore",
 				"UMG",

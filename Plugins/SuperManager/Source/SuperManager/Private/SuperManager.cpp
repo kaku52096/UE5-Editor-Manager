@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
+#include "CustomStyle/SuperManagerStyle.h"
 #include "DebugHeader.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Docking/TabManager.h"
@@ -18,6 +19,7 @@
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "SlateWidgets/AdvanceDeletionWidget.h"
+#include "Textures/SlateIcon.h"
 #include "UObject/ObjectRedirector.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -26,6 +28,7 @@
 
 void FSuperManagerModule::StartupModule()
 {
+	FSuperManagerStyle::InitializeIcons();
 	InitCBMenuExtention();
 	RegisterAdvanceDeletionTab();
 }
@@ -48,6 +51,7 @@ void FSuperManagerModule::ShutdownModule()
 	{
 		AssetCleanupTab->RequestCloseTab();
 	}
+	FSuperManagerStyle::ShutDown();
 }
 
 #pragma region ContentBrowserMenuExtention
@@ -84,20 +88,20 @@ void FSuperManagerModule::AddCBMenuEntry(FMenuBuilder& MenuBuilder)
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("DeleteUnusedAssetsLabel", "Delete Unused Assets"),
 		LOCTEXT("DeleteUnusedAssetsTooltip", "Fix redirectors in the selected folders, then find unused assets for deletion."),
-		FSlateIcon(),
+		FSuperManagerStyle::GetIcon(TEXT("SuperManager.DeleteUnusedAssets")),
 		DeleteUnusedAssetsAction);
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("DeleteEmptyFoldersLabel", "Delete Empty Folders"),
 		LOCTEXT("DeleteEmptyFoldersTooltip", "Fix redirectors in the selected folders, then delete empty subfolders."),
-		FSlateIcon(),
+		FSuperManagerStyle::GetIcon(TEXT("SuperManager.DeleteEmptyFolders")),
 		FUIAction(FExecuteAction::CreateRaw(
 			this, &FSuperManagerModule::OnDeleteEmptyFoldersClicked)));
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("AdvanceDeletionTabLabel", "Advance Deletion"),
 		LOCTEXT("AdvanceDeletionTabTooltip", "Open the Advance Deletion tab."),
-		FSlateIcon(),
+		FSuperManagerStyle::GetIcon(TEXT("SuperManager.AdvanceDeletion")),
 		FUIAction(FExecuteAction::CreateRaw(this, &FSuperManagerModule::OnAdvanceDeleteButtonClicked))
 	);
 }
