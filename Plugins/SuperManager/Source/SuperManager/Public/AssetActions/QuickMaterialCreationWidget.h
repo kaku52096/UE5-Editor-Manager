@@ -3,20 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetActions/ChannelPackingType.h"
 #include "EditorUtilityWidget.h"
 #include "QuickMaterialCreationWidget.generated.h"
 
 class UMaterial;
-class UTexture2D;
 struct FAssetData;
-
-UENUM(BlueprintType)
-enum class EChannelPackingType : uint8
-{
-	None UMETA(DisplayName = "None", ToolTip = "Use separate AO, Roughness and Metallic textures."),
-	ORM	 UMETA(DisplayName = "ORM", ToolTip = "R: Ambient Occlusion, G: Roughness, B: Metallic"),
-	Auto UMETA(DisplayName = "Auto", ToolTip = "Use ORM when a packed texture is selected, otherwise use separate maps.")
-};
+struct FMaterialTexturePatterns;
 
 UCLASS()
 class SUPERMANAGER_API UQuickMaterialCreationWidget : public UEditorUtilityWidget
@@ -93,12 +86,12 @@ public:
 	FString PackingHint;
 
 private:
-	bool ProcessSelectedData(const TArray<FAssetData>& SelectedAssets, TArray<UTexture2D*>& OutTextures, FString& OutFolderPath) const;
-	bool ResolveMaterialTarget(const FString& MaterialPath, UMaterial*& OutMaterial) const;
+	FMaterialTexturePatterns GetTexturePatterns() const;
+	bool					 ResolveMaterialTarget(const FString& MaterialPath, UMaterial*& OutMaterial) const;
 
 #pragma endregion
 
-#pragma region ChannelPacking
+#pragma region SelectionPreview
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
