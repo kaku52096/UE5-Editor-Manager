@@ -85,6 +85,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "CreateMaterialFromSelectedTextures", meta = (DisplayName = "Packing Hint"))
 	FString PackingHint;
 
+	/** Create or reuse the matching instance. Changing its parent requires confirmation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CreateMaterialFromSelectedTextures", meta = (DisplayName = "Create Material Instance"))
+	bool bCreateMaterialInstance = false;
+
 private:
 	FMaterialTexturePatterns GetTexturePatterns() const;
 	bool					 ResolveMaterialTarget(const FString& MaterialPath, UMaterial*& OutMaterial) const;

@@ -12,7 +12,11 @@
 #include "EditorAssetLibrary.h"
 #include "EditorUtilityLibrary.h"
 #include "Factories/MaterialFactoryNew.h"
+#include "Factories/MaterialInstanceConstantFactoryNew.h"
+#include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Text/STextBlock.h"
@@ -140,6 +144,84 @@ namespace
 
 #pragma endregion
 
+#pragma region MaterialInstance
+
+namespace
+{
+	// Resolve and confirm before the parent graph or any source textures are changed.
+	bool ResolveInstanceTarget(const FString& InstancePath, const FString& MaterialPath, UMaterial* Material, UMaterialInstanceConstant*& OutInstance)
+	{
+		OutInstance = nullptr;
+		if (!UEditorAssetLibrary::DoesAssetExist(InstancePath))
+		{
+			return true;
+		}
+
+		const FAssetData Existing = UEditorAssetLibrary::FindAssetData(InstancePath);
+		if (Existing.AssetClassPath != UMaterialInstanceConstant::StaticClass()->GetClassPathName() || Existing.PackageName != FName(*InstancePath))
+		{
+			DebugHelper::ShowMsgDialog(EAppMsgType::Ok, FString::Printf(TEXT("Cannot create a material instance at %s. Another asset occupies this path."), *InstancePath));
+			return false;
+		}
+
+		OutInstance = Cast<UMaterialInstanceConstant>(Existing.GetAsset());
+		if (!OutInstance)
+		{
+			DebugHelper::ShowMsgDialog(EAppMsgType::Ok, FString::Printf(TEXT("Could not load material instance %s."), *InstancePath));
+			return false;
+		}
+
+		// A new material and an unparented instance both have null pointers here.
+		const UMaterialInterface* CurrentParent = OutInstance->Parent.Get();
+		if (Material && CurrentParent == Material)
+		{
+			return true;
+		}
+
+		const FText Message = FText::Format(
+			NSLOCTEXT("SuperManager", "ChangeInstanceParentMessage",
+				"Material instance: {0}\nCurrent parent: {1}\nNew parent: {2}\n\nOverrides may not apply if the new parent has different parameters. Cancel stops the entire operation."),
+			FText::FromString(InstancePath), FText::FromString(GetPathNameSafe(CurrentParent)), FText::FromString(MaterialPath));
+		const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+			.Title(NSLOCTEXT("SuperManager", "ChangeInstanceParentTitle", "Change Material Instance Parent?"))
+			.Icon(FAppStyle::GetBrush("Icons.WarningWithColor"))
+			.RootPadding(FMargin(16.f))
+			.Content()
+			[
+				SNew(STextBlock).WrapTextAt(480.f).Text(Message)
+			]
+			.Buttons({
+				SCustomDialog::FButton(NSLOCTEXT("SuperManager", "ChangeInstanceParent", "Change Parent")),
+				SCustomDialog::FButton(NSLOCTEXT("SuperManager", "CancelChangeParent", "Cancel")).SetButtonRole(SCustomDialog::EButtonRole::Cancel).SetFocus()
+			});
+		return Dialog->ShowModal() == 0;
+	}
+
+	UMaterialInstanceConstant* CreateChildMaterialInstance(UMaterial& Parent, const FString& FolderPath, const FString& InstanceName)
+	{
+		UMaterialInstanceConstantFactoryNew* Factory = NewObject<UMaterialInstanceConstantFactoryNew>();
+		Factory->InitialParent = &Parent;
+		return Cast<UMaterialInstanceConstant>(FAssetToolsModule::GetModule().Get().CreateAsset(
+			InstanceName, FolderPath, UMaterialInstanceConstant::StaticClass(), Factory
+		));
+	}
+
+	bool ChangeInstanceParent(UMaterialInstanceConstant& Instance, UMaterial& Parent)
+	{
+		const FScopedTransaction Transaction(NSLOCTEXT("SuperManager", "ReparentInstance", "Change Material Instance Parent"));
+		Instance.Modify();
+		UMaterialEditingLibrary::SetMaterialInstanceParent(&Instance, &Parent);
+		if (Instance.Parent.Get() != &Parent)
+		{
+			return false;
+		}
+		UMaterialEditingLibrary::UpdateMaterialInstance(&Instance);
+		return true;
+	}
+} // namespace
+
+#pragma endregion
+
 #pragma region QuickMaterialCreationCore
 
 void UQuickMaterialCreationWidget::CreateMaterialFromSelectedTextures()
@@ -170,6 +252,19 @@ void UQuickMaterialCreationWidget::CreateMaterialFromSelectedTextures()
 	if (!ResolveMaterialTarget(MaterialPath, Material))
 	{
 		return;
+	}
+
+	FString InstanceName;
+	UMaterialInstanceConstant* Instance = nullptr;
+	if (bCreateMaterialInstance)
+	{
+		InstanceName = ResolvedMaterialName;
+		InstanceName.RemoveFromStart(TEXT("M_"));
+		InstanceName.InsertAt(0, TEXT("MI_"));
+		if (!ResolveInstanceTarget(Parsed.FolderPath / InstanceName, MaterialPath, Material, Instance))
+		{
+			return;
+		}
 	}
 
 	FMaterialTextureSet Textures;
@@ -222,7 +317,35 @@ void UQuickMaterialCreationWidget::CreateMaterialFromSelectedTextures()
 		return;
 	}
 
-	DebugHelper::ShowNotifyInfo(FString::Printf(TEXT("%s material %s"), bOverwrite ? TEXT("Updated") : TEXT("Created"), *MaterialPath));
+	FString Message = FString::Printf(TEXT("%s material %s"), bOverwrite ? TEXT("Updated") : TEXT("Created"), *MaterialPath);
+	if (!InstanceName.IsEmpty())
+	{
+		if (!Instance)
+		{
+			Instance = CreateChildMaterialInstance(*Material, Parsed.FolderPath, InstanceName);
+			if (!Instance)
+			{
+				DebugHelper::ShowMsgDialog(EAppMsgType::Ok, Message + TEXT("\nCould not create the material instance."));
+				return;
+			}
+			Message += TEXT("\nCreated material instance ") + InstanceName;
+		}
+		else if (Instance->Parent.Get() == Material)
+		{
+			// The existing instance already inherits the rebuilt graph. Leave its overrides untouched.
+			Message += TEXT("\nReused material instance ") + InstanceName;
+		}
+		else
+		{
+			if (!ChangeInstanceParent(*Instance, *Material))
+			{
+				DebugHelper::ShowMsgDialog(EAppMsgType::Ok, Message + TEXT("\nCould not change the parent of ") + InstanceName);
+				return;
+			}
+			Message += TEXT("\nChanged parent of ") + InstanceName;
+		}
+	}
+	DebugHelper::ShowNotifyInfo(Message);
 }
 
 bool UQuickMaterialCreationWidget::ResolveMaterialTarget(const FString& MaterialPath, UMaterial*& OutMaterial) const
