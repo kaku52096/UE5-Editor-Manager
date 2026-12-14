@@ -46,6 +46,8 @@ public class SuperManager : ModuleRules
 				"MaterialEditor",
 				"Niagara",
 				"Projects",
+				"PropertyEditor",
+				"ScriptableEditorWidgets",
 				"Slate",
 				"SlateCore",
 				"ToolWidgets",
